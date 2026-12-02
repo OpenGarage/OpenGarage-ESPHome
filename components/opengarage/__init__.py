@@ -154,6 +154,8 @@ def _options(value):
         raise cv.Invalid("Do not claim GPIO4 without a contact_type")
     if value["stale_timeout"].total_milliseconds < 7 * value["sample_interval"].total_milliseconds:
         raise cv.Invalid("stale_timeout must cover at least seven sample intervals")
+    if value["fault_hold_time"].total_milliseconds < value["stale_timeout"].total_milliseconds:
+        raise cv.Invalid("fault_hold_time must not be shorter than stale_timeout")
     if "dev_pulse_control" in value and value["hardware"] != "v2_0_v2_2":
         raise cv.Invalid("M2 pulse bench control currently requires the v2_0_v2_2 profile")
     if "pulse_control" in value:
@@ -371,6 +373,7 @@ CONFIG_SCHEMA = cv.All(
         cv.Optional("consensus_margin", default=10): cv.int_range(min=1, max=500),
         cv.Optional("sample_interval", default="500ms"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(milliseconds=100), max=cv.TimePeriod(seconds=5))),
         cv.Optional("stale_timeout", default="10s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(max=cv.TimePeriod(seconds=60))),
+        cv.Optional("fault_hold_time", default="60s"): cv.All(cv.positive_time_period_milliseconds, cv.Range(max=cv.TimePeriod(seconds=3600))),
         cv.Required("button_pin"): _fixed_pin(0, "input_pullup"),
         cv.Required("led_pin"): _fixed_pin(2, "output"),
         cv.Required("capability_pin"): _fixed_pin(10, "input_pullup"),
@@ -379,6 +382,7 @@ CONFIG_SCHEMA = cv.All(
         cv.Optional("contact_pin"): _fixed_pin(4, "input_pullup"),
         cv.Optional("distance"): sensor.sensor_schema(unit_of_measurement="cm", accuracy_decimals=0, device_class="distance", state_class="measurement"),
         cv.Optional("echo_timeouts"): sensor.sensor_schema(accuracy_decimals=0, state_class="total_increasing", entity_category="diagnostic"),
+        cv.Optional("rejected_windows"): sensor.sensor_schema(accuracy_decimals=0, state_class="total_increasing", entity_category="diagnostic"),
         cv.Optional("door_open"): binary_sensor.binary_sensor_schema(device_class="garage_door"),
         cv.Optional("vehicle_present"): binary_sensor.binary_sensor_schema(device_class="occupancy"),
         cv.Optional("contact_open"): binary_sensor.binary_sensor_schema(device_class="opening", entity_category="diagnostic"),
@@ -676,8 +680,10 @@ async def to_code(config):
         echo = await cg.gpio_pin_expression(config["echo_pin"])
         cg.add(var.set_distance_pins(trigger, echo))
         cg.add(var.set_distance_config(config["filter"], config["timeout_policy"], config["consensus_margin"],
-                                       config["stale_timeout"].total_milliseconds, config["sample_interval"].total_milliseconds))
-    for key, setter in (("distance", "set_distance_sensor"), ("echo_timeouts", "set_timeout_sensor")):
+                                       config["stale_timeout"].total_milliseconds, config["sample_interval"].total_milliseconds,
+                                       config["fault_hold_time"].total_milliseconds))
+    for key, setter in (("distance", "set_distance_sensor"), ("echo_timeouts", "set_timeout_sensor"),
+                        ("rejected_windows", "set_rejected_sensor")):
         if key in config:
             cg.add(getattr(var, setter)(await sensor.new_sensor(config[key])))
     for key, setter in (("door_open", "set_door_sensor"), ("vehicle_present", "set_vehicle_sensor"),

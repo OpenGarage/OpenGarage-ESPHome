@@ -17,7 +17,7 @@ progress{width:100%;height:1.2rem}
 <h1>OpenGarage Setup &amp; Update</h1>
 <p id="loading">Loading device setup…</p>
 <section id="paired" class="setup-section" hidden><h2>Home Assistant Pairing</h2><p>Paste this key when adding the discovered ESPHome device. Keep it private.</p>
-<label>HA encryption key<input id="key" readonly spellcheck="false"></label><p>Security+ 2.0 client ID: <code id="saved_id"></code>.</p><p id="dashboard_link" hidden><a href="/">Device controls and diagnostics</a></p>
+<label>HA encryption key<input id="key" readonly spellcheck="false"></label><p>Security+ 2.0 client ID: <code id="saved_id"></code>.</p><button id="regen" type="button" hidden>Regenerate opener client ID</button><p id="dashboard_link" hidden><a href="/">Device controls and diagnostics</a></p>
 </section>
 <section id="firmware_settings" class="setup-section" hidden><h2>Firmware Update</h2><p>Update ESPHome or return to stock OpenGarage firmware. This disables opener controls until a restart. Use only an OpenGarage ESP8266 application .bin (4 MB hardware).</p><button id="update" type="button">Enter firmware update mode</button>
 <form id="upload" action="/update" method="post" enctype="multipart/form-data" hidden><label>ESP8266 firmware .bin<input id="firmware" type="file" name="update" accept=".bin" required></label><button>Upload firmware</button>
@@ -75,6 +75,7 @@ async function post(path,body){return fetch(path,{method:'POST',headers:{'X-OG-C
   }
   el('loading').hidden=true;form.hidden=false;el('setup_note').hidden=info.configured;el('paired').hidden=!info.configured;el('firmware_settings').hidden=!info.configured;
   el('dashboard_link').hidden=info.dashboard_available!==true;
+  el('regen').hidden=!info.secplus2;
   el('key').value=info.key;el('saved_id').textContent=info.client_id;el('save').textContent=info.configured?'Save Wi-Fi and restart':'Save and connect';
   // Initial setup is AP-only. Once configured, dashboard_available is false
   // precisely while the AP is active. Missing metadata defaults to manual.
@@ -105,6 +106,12 @@ el('connect').addEventListener('click',async()=>{
 });
 el('back').addEventListener('click',()=>{el('receipt').hidden=true;form.hidden=false;message.textContent='';});
 el('download').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([el('credentials').value+'\n'],{type:'text/plain'}));const a=document.createElement('a');a.href=url;const suffix=typeof info?.mac_suffix==='string'&&/^[a-f0-9]{4}$/i.test(info.mac_suffix)?'-'+info.mac_suffix.toLowerCase():'';a.download='opengarage-private-details'+suffix+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+el('regen').addEventListener('click',async()=>{
+  if(!confirm('Generate a new Security+ 2.0 opener client ID and restart OpenGarage?'))return;
+  const button=el('regen');button.disabled=true;
+  try{const r=await post('/og/regenerate','');message.textContent=await r.text();button.disabled=r.ok;}
+  catch(e){message.textContent='Connection lost. Reload to check the client ID.';button.disabled=false;}
+});
 el('update').addEventListener('click',async()=>{if(uploadStarted||!info?.configured||!confirm('Disable opener controls until restart and enter firmware update mode?'))return;try{const r=await post('/og/update','');message.textContent=await r.text();updateReady=r.ok;el('upload').hidden=!r.ok;}catch(e){message.textContent=e.message;}});
 window.addEventListener('beforeunload',e=>{if(uploadActive){e.preventDefault();e.returnValue='';}});
 el('upload').addEventListener('submit',e=>{

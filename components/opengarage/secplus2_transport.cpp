@@ -60,11 +60,26 @@ void Secplus2Transport::start_queries(InternalGPIOPin *rx, InternalGPIOPin *tx, 
   uart_.begin(9600, SWSERIAL_8N1, 5, 15, true, 128, 1280);
   uart_.enableIntTx(false); // Match canonical stock full-frame timing (~20 ms blocking).
   started_ = uart_.isListening();
-  if (started_) { receiver_.set_own_client(client); session_.start(client, now); }
+  if (!started_) return;
+  receiver_.set_own_client(client);
+#ifdef USE_OPENGARAGE_UNIFIED
+  // Called from the ordinary loop after ESPHome allocated its existing preferences.
+  marker_.pref = global_preferences->make_preference<uint32_t>(0x4f475243, true);
+  if (!journal_.mount(client)) session_.counter.fault = true;
+  session_.counter.service(journal_);
+#endif
+  session_.start(client, now);
 }
 
 void Secplus2Transport::service_queries_(uint32_t now, bool backlog) {
   session_.tick(now, receiver_);
+#ifdef USE_OPENGARAGE_UNIFIED
+  // A pending press/release pair has priority in loop(). Service the lease
+  // before encoding another packet and only with the bus idle.
+  if (!backlog && !receiver_.partial_size() && uint32_t(now - receiver_.last_byte_ms()) >= 20 && !rx_->digital_read())
+    session_.counter.service(journal_);
+  if (!session_.has_codes(1)) return;
+#endif
   auto command = session_.due(now);
 #ifdef USE_OPENGARAGE_SECPLUS2_CONTROL
   // One status refresh following control, not a command retry or acknowledgement.
@@ -153,6 +168,7 @@ bool Secplus2Transport::door_press_(uint32_t now, bool toggle, DoorState expecte
   const bool position_independent = toggle && expected == DoorState::UNKNOWN;
   if ((!toggle && baseline != DoorState::OPEN && baseline != DoorState::CLOSED && baseline != DoorState::STOPPED) ||
       !command_idle(now)) return false;
+  if (!session_.has_codes(2)) return false;  // The release must fit in the same reservation.
   if (!position_independent && baseline != expected) return false;
   if (!toggle && baseline == (open ? DoorState::OPEN : DoorState::CLOSED)) return false;
   // Decode pending edges/bytes before dispatch. Directed and immediate-moving

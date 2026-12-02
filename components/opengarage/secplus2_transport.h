@@ -6,6 +6,11 @@
 #include <SoftwareSerial.h>
 #ifdef USE_OPENGARAGE_SECPLUS2_SYNC
 #include "secplus2_sync.h"
+#ifdef USE_OPENGARAGE_UNIFIED
+#include "secplus2_flash.h"
+#include "secplus2_journal.h"
+#include "esphome/core/preferences.h"
+#endif
 #include "esphome/core/gpio.h"
 #include <Ticker.h>
 #endif
@@ -65,6 +70,21 @@ class Secplus2Transport {
   void service_queries_(uint32_t now, bool backlog);
   InternalGPIOPin *rx_{nullptr}, *tx_{nullptr};
   Secplus2QuerySession session_;
+#ifdef USE_OPENGARAGE_UNIFIED
+  struct IdentityMarker {
+    ESPPreferenceObject pref;
+    og_counter::Read read(uint32_t id) {
+      uint32_t saved = 0;
+      return pref.load(&saved) && saved == id ? og_counter::Read::Valid : og_counter::Read::Missing;
+    }
+    bool seal(uint32_t id) { return pref.save(&id) && global_preferences->sync(); }
+  } marker_;
+  Sec2Flash flash_;
+  Sec2Journal<Sec2Flash, IdentityMarker> journal_{flash_, marker_};
+ public:
+  bool known_identity(uint32_t id) const { return journal_.known(id); }
+ protected:
+#endif
   Ticker force_low_;
   uint32_t query_writes_{0}, collisions_{0}, deferrals_{0}, tx_errors_{0}, max_tx_us_{0};
   bool stopped_{false};

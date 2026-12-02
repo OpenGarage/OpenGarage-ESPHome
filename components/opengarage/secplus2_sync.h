@@ -3,6 +3,9 @@
 #include "esphome/core/defines.h"
 #ifdef USE_OPENGARAGE_SECPLUS2_SYNC
 #include "secplus2_rx.h"
+#ifdef USE_OPENGARAGE_UNIFIED
+#include "secplus2_counter.h"
+#endif
 
 namespace esphome::opengarage {
 
@@ -19,7 +22,6 @@ class Secplus2QuerySession {
   void start(uint32_t client, uint32_t now) {
     if (state_ != State::STOPPED || !client) return;
     client_ = client;
-    rolling_ = 0; // Explicit stock_zero_on_boot experiment, no flash writes.
     next_retry_ms_ = FIRST_RETRY_MS;
     begin_seeking_(now);
   }
@@ -53,14 +55,14 @@ class Secplus2QuerySession {
     return state_ == State::OBSERVED || !next_openings_ ? GET_STATUS : GET_OPENINGS;
   }
   bool encode_query(uint16_t command, uint8_t *packet) const {
-    if (!client_ || (command != GET_STATUS && command != GET_OPENINGS)) return false;
+    if (!client_ || !has_codes(1) || (command != GET_STATUS && command != GET_OPENINGS)) return false;
     const uint64_t fixed = uint64_t(client_) | (uint64_t(command & 0xF00U) << 24);
-    return encode_wireline(rolling_, fixed, command & 0xFFU, packet) == 0;
+    return encode_wireline(rolling(), fixed, command & 0xFFU, packet) == 0;
   }
   void sent(uint16_t command, uint32_t now, bool ok, const Secplus2Receiver &rx) {
     last_attempt_ms_ = now;
     // Consume even a partial write. Never reuse a possibly transmitted code.
-    rolling_ = (rolling_ + 1) & ROLLING_MASK;
+    consume_code_();
     if (!ok) { state_ = State::WRITE_FAILED; return; }
     if (command == GET_STATUS && !status_sent_) {
       status_sent_ = true; status_baseline_ = rx.stats().status_frames;
@@ -91,15 +93,25 @@ class Secplus2QuerySession {
   }
   void control_sent(uint32_t now, bool ok) {
     last_attempt_ms_ = now;
-    rolling_ = (rolling_ + 1) & ROLLING_MASK;
+    consume_code_();
     if (!ok) state_ = State::WRITE_FAILED;
   }
 #endif
   void stop() { state_ = State::STOPPED; }
   State state() const { return state_; }
+  #ifdef USE_OPENGARAGE_UNIFIED
+  og_counter::Counter counter;
+  uint32_t rolling() const { return counter.next; }
+  bool has_codes(unsigned count) const { return !counter.fault && counter.limit - counter.next >= count; }
+#else
   uint32_t rolling() const { return rolling_; }
+  bool has_codes(unsigned) const { return true; }
+#endif
   uint32_t client() const { return client_; }
   const char *state_name() const {
+#ifdef USE_OPENGARAGE_UNIFIED
+    if (counter.fault) return "Rolling-code storage fault";
+#endif
     switch (state_) {
       case State::SEEKING: return "Querying status/openings";
       case State::OBSERVED: return "Responses observed (not TX acknowledgement)";
@@ -119,13 +131,24 @@ class Secplus2QuerySession {
   }
 #ifdef USE_OPENGARAGE_SECPLUS2_CONTROL
   bool encode_control_(uint16_t command, uint32_t payload, uint8_t *packet) const {
-    if (!client_) return false;
-    return encode_wireline(rolling_, uint64_t(client_) | (uint64_t(command & 0xF00U) << 24),
+    if (!client_ || !has_codes(1)) return false;
+    return encode_wireline(rolling(), uint64_t(client_) | (uint64_t(command & 0xF00U) << 24),
                            payload | (command & 0xFFU), packet) == 0;
   }
 #endif
   State state_{State::STOPPED};
-  uint32_t client_{0}, rolling_{0}, started_ms_{0}, last_attempt_ms_{0};
+  void consume_code_() {
+#ifdef USE_OPENGARAGE_UNIFIED
+    uint32_t used;
+    counter.take(used);
+#else
+    rolling_ = (rolling_ + 1) & ROLLING_MASK;
+#endif
+  }
+#ifndef USE_OPENGARAGE_UNIFIED
+  uint32_t rolling_{0};
+#endif
+  uint32_t client_{0}, started_ms_{0}, last_attempt_ms_{0};
   uint32_t status_baseline_{0}, openings_baseline_{0};
   uint32_t retry_started_ms_{0}, retry_wait_ms_{0}, next_retry_ms_{FIRST_RETRY_MS};
   bool next_openings_{false}, status_sent_{false}, openings_sent_{false};

@@ -15,7 +15,7 @@ HA's Garage Door cover may show an **unverified Open placeholder** before status
 ## Compatibility Notes
 
 - **Security+ 1.0:** The special `0x37` panel is unsupported for active control. Obstruction reporting follows stock's unverified interpretation; do not treat it as a safety interlock.
-- **Security+ 2.0:** The rolling counter currently starts at zero after reboot, with a persistent client ID. This policy remains experimental; report synchronization or command-acceptance problems after restarts.
+- **Security+ 2.0:** The generic firmware saves rolling-code reservations across restarts. If the opener still ignores the existing ID after upgrading, open **Device Settings** (`/og/setup`) and select **Regenerate opener client ID**. This restarts the controller and preserves Wi-Fi and Home Assistant settings. The device remembers the active ID and the last 16 retired IDs.
 - **Web dashboard:** The main dashboard requires browser Internet access to load ESPHome's frontend. The setup/update page is self-contained.
 - **Recovery:** Some boot failures require serial access. Verify saved calibration after firmware migrations. See [Updates and Recovery](recovery.md).
 

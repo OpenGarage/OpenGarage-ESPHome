@@ -25,6 +25,12 @@ The v2.0–v2.2 hardware uses dry-contact control. On v2.3+, select None / Secur
 
 Features include door controls, distance-based vehicle sensing, editable distance thresholds, stock-style buzzer warnings, audible IP reporting, Wi-Fi/factory reset gestures, and Security+ light, remote-lock and reported obstruction entities. Keep the opener's original controls and safety devices operational; Toggle is not an emergency Stop.
 
+## Alternative Firmware
+
+The [OpenGarage stock firmware](https://github.com/OpenGarage/OpenGarage-Firmware) supports standalone operation through its built-in web interface or the OpenGarage app.
+
+The [OpenGarage-HomeKit](https://github.com/OpenGarage/OpenGarage-HomeKit) firmware provides native support for Apple Home.
+
 ## Source and License
 
 Project code is GPL-3.0-or-later. See [LICENSE](LICENSE) and [VENDOR.md](VENDOR.md) for dependency provenance and retained third-party notices.

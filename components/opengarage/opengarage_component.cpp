@@ -262,7 +262,8 @@ void OpenGarageComponent::publish_(uint32_t now) {
   }
   }
 #endif
-  const auto state = resolve_state(config_, distance, contact, protocol_state);
+  const auto confirmed = config_.distance_enabled ? distance_.confirmed_distance(now) : std::optional<uint16_t>{};
+  const auto state = resolve_state(config_, confirmed, contact, protocol_state);
 #ifdef USE_OPENGARAGE_SECPLUS2_SYNC
   if (secplus2_selected_()) {
   const auto &session = secplus2_.session();
@@ -285,6 +286,7 @@ void OpenGarageComponent::publish_(uint32_t now) {
 #endif
   if (distance_sensor_) distance_sensor_->publish_state(distance ? float(*distance) : NAN);
   if (timeout_sensor_) timeout_sensor_->publish_state(float(distance_.timeout_count()));
+  if (rejected_sensor_) rejected_sensor_->publish_state(float(distance_.rejected_count()));
   publish_binary(health_sensor_, config_.distance_enabled ? std::optional<bool>(!distance.has_value()) : std::nullopt);
   publish_binary(door_sensor_, state.door == DoorState::UNKNOWN ? std::nullopt : std::optional<bool>(state.door != DoorState::CLOSED));
   publish_binary(vehicle_sensor_, state.vehicle == VehicleState::PRESENT ? std::optional<bool>(true) :
@@ -367,7 +369,7 @@ void OpenGarageComponent::dump_config() {
 void OpenGarageComponent::service_control_(uint32_t now) {
   // The raw button's cancel path runs BEFORE dispatch, including exactly at the deadline.
   control_button_.update(now, !button_pin_->digital_read(), action_controller_);
-  const auto distance = config_.distance_enabled ? distance_.distance(now) : std::optional<uint16_t>{};
+  const auto distance = config_.distance_enabled ? distance_.control_distance(now) : std::optional<uint16_t>{};
   const auto contact = contact_valid_ ? std::optional<bool>(contact_stable_) : std::nullopt;
   DoorState protocol = DoorState::UNKNOWN;
   bool hardware_ok = identification_done_ && control_hardware_ok_;

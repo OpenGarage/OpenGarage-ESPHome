@@ -12,6 +12,8 @@ make check
 make compile
 ```
 
+For a release, run `make release-bin RELEASE_BIN=build/opengarage-esphome-VERSION-esp8266-ota.bin` with the intended version and an existing output directory. This compiles the firmware, checks the OTA size before copying it, checks the exact release asset, and prints its SHA-256.
+
 The sole public entrypoint is `firmware/opengarage-generic.yaml`. No secrets file is needed: credentials are created on the device at setup. The build output is normally under `firmware/.esphome/build/opengarage/.pioenvs/opengarage/`; use its ESP8266 application `firmware.bin` for OTA, not an ELF/full-flash image. Preserve the corresponding source revision, binary checksum and matching ELF when diagnosing crashes. Timestamp/dependency resolution can prevent byte-identical rebuilds.
 
 CI checks repository links/includes, validates this entrypoint and compiles it. It does not upload firmware, operate devices, publish binaries or constitute hardware/safety validation. The exhaustive internal regression suite and deployment utilities are deliberately excluded from the public tree. Contributions should include focused reproducible checks for changed behavior; maintainers also validate changes against their internal suite.

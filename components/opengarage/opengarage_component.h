@@ -86,8 +86,9 @@ class OpenGarageComponent : public Component
   void request_threshold(bool door, float value) override;
 #endif
   void set_distance_pins(InternalGPIOPin *trigger, InternalGPIOPin *echo) { distance_.set_pins(trigger, echo); }
-  void set_distance_config(FilterMode mode, TimeoutPolicy policy, uint16_t margin, uint32_t stale, uint32_t interval) {
-    distance_.configure(mode, policy, margin, stale, interval);
+  void set_distance_config(FilterMode mode, TimeoutPolicy policy, uint16_t margin, uint32_t stale, uint32_t interval,
+                           uint32_t hold_ms) {
+    distance_.configure(mode, policy, margin, stale, interval, hold_ms);
   }
   void set_led_pin(InternalGPIOPin *pin) { led_pin_ = pin; }
   void set_status_led_enabled(bool value) { status_led_.set_enabled(value); }
@@ -96,6 +97,7 @@ class OpenGarageComponent : public Component
   void set_capability_pin(InternalGPIOPin *pin) { capability_pin_ = pin; }
   void set_distance_sensor(sensor::Sensor *value) { distance_sensor_ = value; }
   void set_timeout_sensor(sensor::Sensor *value) { timeout_sensor_ = value; }
+  void set_rejected_sensor(sensor::Sensor *value) { rejected_sensor_ = value; }
   void set_door_sensor(binary_sensor::BinarySensor *value) { door_sensor_ = value; }
   void set_vehicle_sensor(binary_sensor::BinarySensor *value) { vehicle_sensor_ = value; }
   void set_contact_sensor(binary_sensor::BinarySensor *value) { contact_sensor_ = value; }
@@ -120,6 +122,12 @@ class OpenGarageComponent : public Component
   // Latched setup/recovery interlock: no runtime path clears it. Provisioning commits
   // credentials and restarts, so neither backend needs a hot startup path.
   void inhibit_for_setup() { setup_inhibited_ = true; configuration_stopped_ = true; stop_unified_(); }
+  bool secplus2_configured() const { return hardware_v23_ && secplus2_selected_(); }
+  bool known_client(uint32_t id) const { return secplus2_.known_identity(id); }
+  bool can_regenerate_client() const {
+    return secplus2_selected_() && auxiliary_enabled_() && !action_controller_.pending() &&
+           !secplus2_.releasing() && !light_intent_.waiting() && !lock_intent_.waiting();
+  }
   bool button_recovery_allowed() const { return !update_status_.upload_busy(); }
   bool startup_audio_allowed() const {
     return !startup_audio_shutdown_ && !unified_ota_latched_ && !update_gate_.open() && !action_controller_.pending() &&
@@ -253,7 +261,7 @@ class OpenGarageComponent : public Component
   DistanceSensor distance_;
   StatusLed status_led_;
   InternalGPIOPin *led_pin_{nullptr}, *contact_pin_{nullptr}, *button_pin_{nullptr}, *capability_pin_{nullptr};
-  sensor::Sensor *distance_sensor_{nullptr}, *timeout_sensor_{nullptr};
+  sensor::Sensor *distance_sensor_{nullptr}, *timeout_sensor_{nullptr}, *rejected_sensor_{nullptr};
   binary_sensor::BinarySensor *door_sensor_{nullptr}, *vehicle_sensor_{nullptr}, *contact_sensor_{nullptr};
   binary_sensor::BinarySensor *button_sensor_{nullptr}, *health_sensor_{nullptr}, *capability_sensor_{nullptr};
   text_sensor::TextSensor *door_text_{nullptr}, *vehicle_text_{nullptr}, *family_text_{nullptr};

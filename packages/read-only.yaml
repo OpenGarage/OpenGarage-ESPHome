@@ -47,10 +47,13 @@ opengarage:
   consensus_margin: 10
   sample_interval: 500ms
   stale_timeout: 10s
+  fault_hold_time: 60s  # Keep the last door state through a short distance fault.
   distance:
     name: Distance
   echo_timeouts:
     name: Echo Timeouts
+  rejected_windows:
+    name: Rejected Distance Windows
   door_open:
     name: Door Open
   vehicle_present:

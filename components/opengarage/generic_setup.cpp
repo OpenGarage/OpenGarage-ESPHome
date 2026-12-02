@@ -230,6 +230,7 @@ void GenericSetup::handleRequest(AsyncWebServerRequest *request) {
       const std::string key = configured_ ? base64_encode(credentials_.api_key.data(), credentials_.api_key.size()) : "";
       send_(request, 200, "application/json", std::string("{\"configured\":") + (configured_ ? "true" : "false") +
           // Match canHandle(): while the AP is active, GET / serves setup, not the dashboard.
+          ",\"secplus2\":" + (configured_ && parent_->secplus2_configured() ? "true" : "false") +
           ",\"dashboard_available\":" + (configured_ && !wifi::global_wifi_component->is_ap_active() ? "true" : "false") +
           ",\"hostname\":\"" + App.get_name().c_str() + ".local\"" +
           ",\"mac_suffix\":\"" + mac_suffix + "\"" +
@@ -251,6 +252,27 @@ void GenericSetup::handleRequest(AsyncWebServerRequest *request) {
   if (url == "/og/update" && configured_) {
     parent_->enter_update_mode();
     send_(request, 200, "text/plain", "Firmware update mode entered. Upload a matching application .bin below, or restart the device to resume controls.");
+    return;
+  }
+  if (url == "/og/regenerate") {
+    if (!configured_ || !parent_->can_regenerate_client()) {
+      send_(request, 409, "text/plain", "Requires an idle Security+ 2.0 controller."); return;
+    }
+    uint32_t id;
+    do {
+      uint32_t random;
+      if (!random_bytes(reinterpret_cast<uint8_t *>(&random), sizeof(random))) {
+        send_(request, 503, "text/plain", "Could not generate an ID."); return;
+      }
+      id = secplus2_client_id_from_random(random);
+    } while (id == credentials_.client_id || parent_->known_client(id));
+    parent_->inhibit_for_setup();
+    credentials_.client_id = id;
+    if (!preference_.save(&credentials_) || !global_preferences->sync()) {
+      send_(request, 503, "text/plain", "Could not save the client ID. Restart the controller."); return;
+    }
+    send_(request, 200, "text/plain", "New opener client ID saved. Restarting.");
+    set_timeout("setup-restart", 1500, []() { App.safe_reboot(); });
     return;
   }
   const bool preview = url == "/og/prepare";
