@@ -17,6 +17,8 @@ With an existing Security+ 1.0 smart panel, light/lock commands and warned door 
 
 Some smart panels leave insufficient time for OG commands. **Sec+ 1.0 Panel Mode** displays **Panel timing insufficient for commands** when observed timing establishes this limitation. To use OG without the incompatible panel, set **Panel Emulation** to **Automatic**, power off the opener and OG before disconnecting the smart panel, then restore power and restart OG. Allow the initial listening period to finish; Panel Mode should change to **Emulating wall panel**. Keep the opener's safety devices connected.
 
+**Security+ 2.0 client ID:** Starting with 0.10.27, OG saves rolling-code reservations in flash so the same ID can continue controlling the opener after a restart or power loss. Keep the existing ID if control works. If the opener still ignores it after upgrading, open **Device Settings** (`/og/setup`), select **Regenerate opener client ID** and confirm the restart. Wi-Fi and Home Assistant settings are preserved.
+
 ## Door Actions
 
 If a Security+ 2.0 opener stops responding, OG retries status queries automatically. The **Sec+ 2.0 Session** diagnostic shows **No response; waiting to retry** between attempts. Waits increase from 30 seconds to a five-minute cap; controls remain unavailable until responses are observed again. Pending actions are not replayed. A **TX failed; reboot required** message is a separate fault and still requires a restart.
@@ -53,7 +55,11 @@ Edits apply without recompilation or restart and are saved on OG. They are refus
 
 Firmware distances are in centimeters; HA may display converted units according to its configuration. Saved thresholds override YAML defaults. Verify/reapply calibration after firmware migrations: incompatible preference records can fall back to defaults rather than retain calibration.
 
-The generic configuration samples every 500 ms and averages the tightest group of five of the latest seven samples, provided their spread is within the configured consensus range. Invalid or stale measurements can produce Unknown. Filtering adds latency and cannot fix incorrect mounting. Mounting, contact-input, filter and LED choices remain build-time settings; the blue status LED is off by default.
+The prebuilt firmware samples every 500 ms. Its Consensus filter averages the closest five of the last seven samples when they agree within the configured margin. A new distance outside that margin must persist across six filtered readings before it changes distance-based door or vehicle state. This adds a few seconds to a real transition and helps prevent a brief false echo from reporting an open door. Security+ door state comes directly from the opener.
+
+After 10 seconds without a usable distance, **Distance** shows Unknown and **Distance Sensor Fault** turns on. Door and vehicle estimates can retain their last confirmed distance for up to 60 seconds from confirmation. A held reading cannot authorize a directional dry-contact command. If false transitions recur, capture **Distance**, **Door State** and **Distance Sensor Fault** around the event and note the door’s actual position.
+
+Custom YAML builds can select Median, which requires eight filtered readings to confirm a new distance outside the margin. Mounting, contact-input, filter and LED choices are build-time settings. The blue status LED is off by default.
 
 The HA Garage Door cover can show an unverified Open placeholder before real status arrives. Use **Door State / Door State Valid** for state-sensitive automations; see [Known Issues](known-issues.md).
 
