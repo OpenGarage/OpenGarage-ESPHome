@@ -104,21 +104,25 @@ class UnifiedOutputs : public ControlOutputs {
     cancel_audio_();
     return active_ && active_->directed(ms, open, expected);
   }
+  bool dry_contact() const override { return active_ == &pulse_; }
   bool supports_stopped_direction() const override { return active_ && active_->supports_stopped_direction(); }
   bool reports_motion() const override { return active_ && active_->reports_motion(); }
   bool pulse_active() const override { return active_ && active_->pulse_active(); }
-  void recovery_feedback(bool factory) {
-    cancel_audio_();
-    // Parent stops all protocol/control work first. Finite buzzer-only feedback.
-    if (initialized_) tone(13, factory ? 2000 : 1000, factory ? 300 : 100);
+  void button_marker(uint32_t now, uint8_t count) {
+    if (!initialized_ || ip_reporter_.active()) return;
+    startup_.cancel();
+    marker_remaining_ = count;
+    marker_due_ = now;
+    service_marker_(now);
   }
   bool report_ip(uint32_t now, const char *ip) {
-    startup_.cancel(); return initialized_ && ip_reporter_.start(now, ip);
+    cancel_marker_(); startup_.cancel(); return initialized_ && ip_reporter_.start(now, ip);
   }
   void startup_tune(uint32_t now, StartupTune tune) {
-    if (initialized_ && !ip_reporter_.active()) startup_.start(now,tune);
+    if (initialized_ && !marker_active_ && !ip_reporter_.active()) startup_.start(now,tune);
   }
   void service_startup(uint32_t now, bool allowed) {
+    service_marker_(now);
     if (allowed) startup_.tick(now); else startup_.cancel();
   }
   void service_ip(uint32_t now, bool allowed) {
@@ -128,11 +132,28 @@ class UnifiedOutputs : public ControlOutputs {
   void stop_for_readiness() override {
     // Diagnostic audio cannot overlap our warning/pulse: dispatch preempts it.
     // Still stop the actuator/transport; do not mute GPIO13 owned by the reporter.
-    if (!ip_reporter_.active() && !startup_.active()) { stop(); return; }
+    if (!ip_reporter_.active() && !startup_.active() && !marker_active_) { stop(); return; }
     if (active_) active_->stop_for_readiness();
   }
  protected:
-  void cancel_audio_() { ip_reporter_.cancel(); startup_.cancel(); }
+  void service_marker_(uint32_t now) {
+    if ((!marker_remaining_ && !marker_active_) || int32_t(now - marker_due_) < 0) return;
+    marker_active_ = marker_remaining_ > 0;
+    if (marker_active_) {
+      tone(13, 2000, 80);
+      --marker_remaining_;
+      marker_due_ = now + (marker_remaining_ ? 160 : 80);
+    }
+  }
+  void cancel_marker_() {
+    if (marker_active_) noTone(13);
+    marker_remaining_ = 0;
+    marker_active_ = false;
+  }
+  uint32_t marker_due_{0};
+  uint8_t marker_remaining_{0};
+  bool marker_active_{false};
+  void cancel_audio_() { cancel_marker_(); ip_reporter_.cancel(); startup_.cancel(); }
   StartupMelody startup_;
   IPReporter ip_reporter_;
   PulseOutputs pulse_;

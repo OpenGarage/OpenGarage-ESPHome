@@ -24,10 +24,16 @@ class GenericSetup : public Component, public AsyncWebHandler, public ButtonReco
   // ESPAsyncWebServer otherwise discards URL-encoded POST fields before dispatch.
   bool isRequestHandlerTrivial() const override { return false; }
   void button_hold(bool factory) override;
+  bool button_relay_tap() override;
+  void button_ip_marker() override;
   void button_report_ip() override;
   void button_release(bool factory) override;
  protected:
   static constexpr uint32_t WINDOW_MS = 600000;  // Initial open AP, ten minutes per power-up.
+  std::string trial_ip_() const;
+  void stop_trial_();
+  std::string trial_ssid_, trial_password_;
+  uint32_t trial_started_{0};
   bool trusted_host_(AsyncWebServerRequest *request) const;
   bool initial_allowed_(AsyncWebServerRequest *request) const;
   bool authorize_(AsyncWebServerRequest *request);

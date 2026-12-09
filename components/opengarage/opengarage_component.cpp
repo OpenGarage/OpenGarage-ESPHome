@@ -394,8 +394,9 @@ void OpenGarageComponent::service_control_(uint32_t now) {
 #ifdef USE_OPENGARAGE_UNIFIED
   // The release callback may start a note using millis() later than this
   // service pass's captured `now`. Never tick it with that older timestamp.
-  pulse_outputs_.service_ip(millis(), !configuration_stopped_ && !setup_inhibited_ && !action_controller_.stopped() &&
-      wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected());
+  auto *wifi = wifi::global_wifi_component;
+  pulse_outputs_.service_ip(millis(), wifi && startup_audio_allowed() &&
+      (wifi->is_ap_active() || (!action_controller_.stopped() && wifi->is_connected())));
 #endif
   publish_control_();
 }

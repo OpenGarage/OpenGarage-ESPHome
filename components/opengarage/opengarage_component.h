@@ -135,11 +135,20 @@ class OpenGarageComponent : public Component
   }
   void startup_tune(StartupTune tune) { if (startup_audio_allowed()) pulse_outputs_.startup_tune(millis(),tune); }
   void service_startup_audio(bool allowed) { pulse_outputs_.service_startup(millis(),allowed && startup_audio_allowed()); }
+  bool physical_relay_tap() {
+    if (!setup_inhibited_ || active_settings_.protocol != OpenerProtocol::PULSE) return false;
+    if (identification_done_ && control_hardware_ok_ && startup_audio_allowed())
+      pulse_outputs_.pulse(control_config_.pulse_ms);
+    return true;
+  }
+  bool report_setup_ip(const char *ip) {
+    return startup_audio_allowed() && pulse_outputs_.report_ip(millis(), ip);
+  }
   bool report_ip(const char *ip) {
     if (configuration_stopped_ || setup_inhibited_ || action_controller_.stopped() || action_controller_.pending()) return false;
     return pulse_outputs_.report_ip(millis(), ip);
   }
-  void button_recovery_feedback(bool factory) { inhibit_for_setup(); pulse_outputs_.recovery_feedback(factory); }
+  void button_marker(uint8_t count) { pulse_outputs_.button_marker(millis(), count); }
   void set_protocol_select(ProtocolSelect *value) { protocol_select_ = value; }
   void set_panel_select(ProtocolSelect *value) { panel_select_ = value; }
   void set_configuration_text(text_sensor::TextSensor *value) { configuration_text_ = value; }

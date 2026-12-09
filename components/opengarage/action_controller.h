@@ -19,6 +19,7 @@ class ControlOutputs {
   // explicit target and the observed state into its final pre-write check.
   virtual bool directed(uint32_t duration_ms, bool, DoorState) { return pulse(duration_ms); }
   virtual bool supports_stopped_direction() const { return false; }
+  virtual bool dry_contact() const { return false; }
   virtual bool reports_motion() const { return false; }
   virtual bool pulse_active() const = 0;
   virtual void stop() = 0;
@@ -233,6 +234,8 @@ class ActionController {
     action_command_ = command;
     // Only actual protocol motion reports qualify. Distance/contact state and
     // time since a prior command are not evidence that the door is moving.
+    if (wall_toggle && source == CommandSource::LOCAL_BUTTON && outputs_.dry_contact())
+      return dispatch_(now);
     if (wall_toggle && outputs_.reports_motion() &&
         (state_ == DoorState::OPENING || state_ == DoorState::CLOSING))
       return dispatch_(now);
@@ -286,6 +289,8 @@ class ButtonRecovery {
   virtual ~ButtonRecovery() = default;
   virtual void button_hold(bool factory) = 0;
   virtual void button_release(bool factory) = 0;
+  virtual bool button_relay_tap() { return false; }
+  virtual void button_ip_marker() {}
   virtual void button_report_ip() {}
 };
 
@@ -327,6 +332,7 @@ class ControlButton {
           if (recovery_) recovery_->button_report_ip();
           return; // Missing IP/report owner must never turn this into a door action.
         }
+        if (!controller.bench_mode() && recovery_ && recovery_->button_relay_tap()) return;
         if (controller.bench_mode() && duration >= 3000) {
           if (controller.armed()) controller.disarm();
           else controller.arm_locally(now);
@@ -337,10 +343,13 @@ class ControlButton {
     // Classify by raw release time, not the end of its debounce interval.
     if (stable_ && raw_ && !ignore_boot_hold_ && !controller.bench_mode()) {
       const auto duration = uint32_t(now - pressed_at_);
-      const uint8_t stage = duration > FACTORY_RESET_MS ? 2 : duration > AP_RESET_MS ? 1 : 0;
+      const uint8_t stage = duration > FACTORY_RESET_MS ? 3 : duration > AP_RESET_MS ? 2 : duration > REPORT_IP_MS ? 1 : 0;
       if (stage > hold_stage_) {
         hold_stage_ = stage;
-        if (recovery_) recovery_->button_hold(stage == 2);
+        if (recovery_) {
+          if (stage > 1) recovery_->button_hold(stage == 3);
+          else if (!consumed_) recovery_->button_ip_marker();
+        }
       }
     }
   }

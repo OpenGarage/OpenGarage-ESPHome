@@ -9,6 +9,7 @@
 #include "esphome/components/wifi/wifi_component.h"
 #include "generic_setup_page.h"
 #include <cstdio>
+#include <user_interface.h>
 
 namespace esphome::opengarage {
 namespace {
@@ -85,19 +86,41 @@ void GenericSetup::setup() {
   }
   set_auth_();
   api_->set_noise_psk(credentials_.api_key);
-  if (configured_) {
-    auto ap = wifi::global_wifi_component->get_ap();
-    ap.set_password(credentials_.admin);
-    wifi::global_wifi_component->set_ap(ap);
-  }
+  auto ap = wifi::global_wifi_component->get_ap();
+  uint8_t mac[6];
+  get_mac_address_raw(mac);
+  char ssid[sizeof("OG-ESPHome-FFFFFF")];
+  std::snprintf(ssid, sizeof(ssid), "OG-ESPHome-%02X%02X%02X", mac[3], mac[4], mac[5]);
+  ap.set_ssid(ssid);
+  if (configured_) ap.set_password(credentials_.admin);
+  wifi::global_wifi_component->set_ap(ap);
   if (status_) status_->publish_state(configured_ ? (wifi_recovery_ ?
       "Wi-Fi recovery AP; sign in as admin and configure Wi-Fi; outputs inhibited" : "Configured; admin setup page: /og/setup") :
       "Setup required; open setup AP within 10 minutes; outputs inhibited");
 }
 
+// Test the station interface in RAM while the setup access point stays up.
+std::string GenericSetup::trial_ip_() const {
+  ip_info addr{};
+  if (trial_ssid_.empty() || wifi_station_get_connect_status() != STATION_GOT_IP ||
+      !wifi_get_ip_info(STATION_IF, &addr) || addr.ip.addr == 0) return {};
+  return IPAddress(addr.ip.addr).toString().c_str();
+}
+
+void GenericSetup::stop_trial_() {
+  wifi_station_disconnect();
+  trial_ssid_.clear();
+  trial_password_.clear();
+  wifi::global_wifi_component->enable_loop();
+}
+
 void GenericSetup::loop() {
+  if (!trial_ssid_.empty() && millis() - trial_started_ >= 45000 &&
+      wifi_station_get_connect_status() != STATION_GOT_IP)
+    stop_trial_();
   if (!configured_ && !expired_ && uint32_t(millis() - started_ms_) >= WINDOW_MS) {
     expired_ = true;
+    if (!trial_ssid_.empty()) stop_trial_();
     // Stop the open AP, not merely its HTML form. No automatic reboot reopens it.
     wifi::global_wifi_component->disable();
     if (status_) status_->publish_state("Setup window closed; power-cycle to reopen; outputs inhibited");
@@ -120,9 +143,25 @@ void GenericSetup::loop() {
   parent_->service_startup_audio(allowed && (station || ap));
 }
 
+bool GenericSetup::button_relay_tap() {
+  if (failed_ || recovery_inhibited_ || recovery_committed_) return true;
+  return parent_->physical_relay_tap();
+}
+
+void GenericSetup::button_ip_marker() {
+  if (!recovery_inhibited_ && parent_->startup_audio_allowed()) parent_->button_marker(1);
+}
+
 void GenericSetup::button_report_ip() {
   auto *wifi = wifi::global_wifi_component;
-  if (!configured_ || recovery_inhibited_ || !wifi || !wifi->is_connected()) return;
+  if (!wifi || failed_ || recovery_inhibited_ || expired_) return;
+  if (wifi->is_ap_active()) {
+    char address[64];
+    wifi->wifi_soft_ap_ip().str_to(address);
+    parent_->report_setup_ip(address);
+    return;
+  }
+  if (!configured_ || !wifi->is_connected()) return;
   for (const auto &ip : wifi->get_ip_addresses()) {
     if (!ip.is_ip4() || !ip.is_set()) continue;
     char address[64]; // Larger than ESPHome's IPv4/IPv6 formatting buffer requirement.
@@ -139,7 +178,8 @@ void GenericSetup::button_hold(bool factory) {
     return;
   }
   recovery_inhibited_ = true;
-  parent_->button_recovery_feedback(factory); // Stop controls/transports before buzzer feedback.
+  parent_->inhibit_for_setup();
+  parent_->button_marker(factory ? 3 : 2); // Stop controls/transports before buzzer feedback.
   if (status_) status_->publish_state(factory ? "Release button for factory reset; all settings will be erased" :
       "Release button for Wi-Fi AP reset; hold past 9.5 seconds for factory reset");
 }
@@ -223,7 +263,11 @@ void GenericSetup::handleRequest(AsyncWebServerRequest *request) {
   const auto &url = request->url();
   if (url == "/wifisave") { send_(request, 405, "text/plain", "Use the authenticated setup form."); return; }
   if (request->method() == HTTP_GET) {
-    if (url == "/og/info") {
+    if (url == "/og/join-status") {
+      const auto ip = trial_ip_();
+      send_(request, 200, "application/json", std::string("{\"active\":") +
+          (trial_ssid_.empty() ? "false" : "true") + ",\"ip\":\"" + ip + "\"}");
+    } else if (url == "/og/info") {
       const std::string mac = get_mac_address_pretty();
       const std::string mac_suffix = mac.substr(12, 2) + mac.substr(15, 2);
       char id[11]; std::snprintf(id, sizeof(id), "%lu", (unsigned long) credentials_.client_id);
@@ -276,12 +320,19 @@ void GenericSetup::handleRequest(AsyncWebServerRequest *request) {
     return;
   }
   const bool preview = url == "/og/prepare";
-  if (!preview && url != "/og/setup" && url != "/og/wifi") { send_(request, 404, "text/plain", "Not found"); return; }
-  if ((url != "/og/wifi") == configured_) { send_(request, 409, "text/plain", "Initial credentials cannot be replaced here."); return; }
-  if (!request->hasParam("ssid", true) || !request->hasParam("wifi_password", true)) {
+  const bool finish = url == "/og/finish";
+  const bool setup_ap = request->client()->localIP().toString() == "192.168.4.1" &&
+                        wifi::global_wifi_component->is_ap_active();
+  if (finish && (!setup_ap || trial_ip_().empty())) {
+    send_(request, 409, "text/plain", "Wi-Fi connection lost. Check the settings and connect again."); return;
+  }
+  if (!finish && !preview && url != "/og/setup" && url != "/og/wifi") { send_(request, 404, "text/plain", "Not found"); return; }
+  if (!finish && (url != "/og/wifi") == configured_) { send_(request, 409, "text/plain", "Initial credentials cannot be replaced here."); return; }
+  if (!finish && (!request->hasParam("ssid", true) || !request->hasParam("wifi_password", true))) {
     send_(request, 400, "text/plain", "Setup form fields are missing. Reload the page and try again."); return;
   }
-  const std::string ssid = form_value(request, "ssid"), wifi_password = form_value(request, "wifi_password");
+  const std::string ssid = finish ? trial_ssid_ : form_value(request, "ssid");
+  const std::string wifi_password = finish ? trial_password_ : form_value(request, "wifi_password");
   if (ssid.empty() || ssid.size() > 32 || ssid.find('\0') != std::string::npos) {
     send_(request, 400, "text/plain", "Choose a Wi-Fi network or enter its name (1-32 bytes)."); return;
   }
@@ -319,6 +370,32 @@ void GenericSetup::handleRequest(AsyncWebServerRequest *request) {
     if (prepared_client_id_ == 0 || prepared_client_id_ != pending.client_id) {
       send_(request, 409, "text/plain", "Review and save the generated device credentials before connecting."); return;
     }
+  }
+  if (!finish && setup_ap) {
+    auto *wifi = wifi::global_wifi_component;
+    // ESPHome normally tears down the captive portal on station association.
+    // Resume its connection manager on failure, or reboot after Finish.
+    wifi->disable_loop();
+    station_config config{};
+    memcpy(config.ssid, ssid.data(), ssid.size());
+    memcpy(config.password, wifi_password.data(), wifi_password.size());
+    config.threshold.authmode = wifi_password.empty() ? AUTH_OPEN : AUTH_WPA2_PSK;
+    config.threshold.rssi = -127;
+    wifi_station_disconnect();
+    if (!wifi_set_opmode_current(STATIONAP_MODE) || !wifi_station_set_config_current(&config) ||
+        (wifi_station_dhcpc_status() == DHCP_STOPPED && !wifi_station_dhcpc_start()) ||
+        !wifi_station_connect()) {
+      stop_trial_();
+      send_(request, 503, "text/plain", "Could not start Wi-Fi connection. Try again."); return;
+    }
+    trial_ssid_ = ssid;
+    trial_password_ = wifi_password;
+    trial_started_ = millis();
+    send_(request, 202, "text/plain", "Connecting to Wi-Fi…"); return;
+  }
+  if (!configured_) {
+    GenericCredentials pending = credentials_;
+    pending.client_id = prepared_client_id_;
     if (!pending.valid() || !preference_.save(&pending) || !global_preferences->sync()) {
       // Never retry provisioning in this boot after an ambiguous commit. A later
       // sync must not silently commit a different newly generated opener identity.
@@ -336,7 +413,8 @@ void GenericSetup::handleRequest(AsyncWebServerRequest *request) {
     const uint32_t marker=SETUP_TUNE_MARKER;
     if (!setup_tune_preference_.save(&marker)) ESP_LOGW("og.setup", "Setup melody marker unavailable; using normal boot tune");
   }
-  send_(request, 200, "text/plain", "Wi-Fi settings saved; restarting. Connection to the new network is not yet confirmed. Join that network, then open the device address below. If Wi-Fi fails, reconnect to the setup AP using the saved admin password.");
+  if (finish) send_(request, 200, "text/plain", "Restarting. Join your home Wi-Fi and open either address below.");
+  else send_(request, 200, "text/plain", "Wi-Fi settings saved; restarting. Connection to the new network is not yet confirmed. Join that network, then open the device address below. If Wi-Fi fails, reconnect to the setup AP using the saved admin password.");
   set_timeout("setup-restart", 3000, []() { App.safe_reboot(); });
 }
 }  // namespace esphome::opengarage

@@ -12,6 +12,8 @@ button{background:#176c86;color:white;cursor:pointer;margin:.35rem 0}button:disa
 code{overflow-wrap:anywhere}#message{white-space:pre-wrap}small{display:block;color:#435765}a{color:#07576c}
 [hidden]{display:none!important}textarea{font:14px monospace;min-height:13rem}h2{font-size:1.25rem;margin:0 0 .75rem}
 .setup-section{margin:1.75rem 0}.setup-section:not([hidden])~.setup-section:not([hidden]){border-top:1px solid #b6c5cf;padding-top:1.75rem}
+#network_picker label{margin-bottom:0}.network-row{display:flex;align-items:stretch;gap:.4rem}.network-row select{min-width:0;flex:1}
+#refresh{width:2.75rem;min-height:2.75rem;margin:0;padding:.35rem}
 progress{width:100%;height:1.2rem}
 </style>
 <h1>OpenGarage Setup &amp; Update</h1>
@@ -23,9 +25,10 @@ progress{width:100%;height:1.2rem}
 <form id="upload" action="/update" method="post" enctype="multipart/form-data" hidden><label>ESP8266 firmware .bin<input id="firmware" type="file" name="update" accept=".bin" required></label><button>Upload firmware</button>
 <progress id="upload_progress" max="100" value="0" aria-label="Firmware upload progress" hidden></progress><p id="upload_status" role="status"></p></form></section>
 <form id="setup" class="setup-section" hidden autocomplete="off"><h2>Change WiFi Settings</h2>
-<label id="network_picker">Network name<select id="networks" required><option value="">Loading nearby networks…</option><option value="manual">Enter network name manually…</option></select></label>
+<div id="network_picker"><label for="networks">Network name</label><div class="network-row"><select id="networks" required><option value="">Loading nearby networks…</option><option value="manual">Enter network name manually…</option></select>
+<button id="refresh" type="button" class="secondary" aria-label="Refresh network list" title="Refresh network list">🔄</button></div>
+<small id="scan_status" role="status"></small></div>
 <label id="manual_network" hidden>Network name (SSID)<input id="ssid" name="ssid" maxlength="32" spellcheck="false" disabled></label>
-<button id="refresh" type="button" class="secondary">Refresh network list</button><small id="scan_status" role="status"></small>
 <label>Wi-Fi password<input name="wifi_password" type="password" maxlength="63" autocomplete="off"></label>
 <small>2.4 GHz only.</small>
 <button id="save">Save and connect</button>
@@ -38,12 +41,61 @@ progress{width:100%;height:1.2rem}
 <button id="connect" type="button">I've saved these — connect</button><button id="back" type="button" class="secondary">Back to Wi-Fi settings</button>
 <small id="receipt_note">Don't share these in screenshots or logs.</small></section>
 <p id="message" role="status"></p>
-<p id="reconnect" hidden>Device address: <a id="local_address"></a><small>After restarting, join the same Wi-Fi network as the device. If this address doesn't open, check your router's connected-device list.</small></p>
+<section id="reconnect" hidden><div>Hostname: <a id="local_address"></a></div>
+<div id="ip_row" hidden>IP address: <a id="ip_address"></a></div>
+<button id="finish" type="button" hidden>Finish WiFi Setup</button></section>
 <small>Experimental firmware — keep clear of the opener.</small>
 <script>
 let info, pendingBody, networks=[], scanAvailable=false, updateReady=false, uploadStarted=false, uploadActive=false;
 const el=id=>document.getElementById(id), form=el('setup'), message=el('message');
 function showReconnect(){el('reconnect').hidden=!el('local_address').getAttribute('href');}
+async function watchJoin(resume=false){
+  for(;;){
+    try{
+      const r=await fetch('/og/join-status',{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(5000)});
+      if(!r.ok)throw Error();
+      const state=await r.json();
+      if(!state.active){
+        if(!resume){
+          message.textContent='Could not join Wi-Fi. Check the network name and password and try again.';
+          el('receipt').hidden=true;form.hidden=false;el('save').disabled=false;
+        }
+        return;
+      }
+      resume=false;form.hidden=true;el('receipt').hidden=true;
+      if(state.ip){
+        const url='http://'+state.ip+'/';
+        el('ip_address').href=url;el('ip_address').textContent=url;
+        el('ip_row').hidden=false;showReconnect();el('finish').hidden=false;
+        message.textContent='Wi-Fi connected. Click Finish WiFi Setup to restart. Then join your home Wi-Fi and open either address.';
+        return;
+      }
+      message.textContent='Connecting to your home Wi-Fi…';
+    }catch(e){
+      message.textContent='Waiting for the setup page. If disconnected, rejoin the OpenGarage setup Wi-Fi.';
+    }
+    await new Promise(resolve=>setTimeout(resolve,1500));
+  }
+}
+el('finish').addEventListener('click',async()=>{
+  const button=el('finish');
+  button.disabled=true;button.textContent='Finishing…';
+  message.textContent='Saving Wi-Fi settings…';
+  try{
+    const r=await post('/og/finish','',globalThis.AbortSignal?.timeout?.(6000));
+    if(r.ok){
+      button.hidden=true;
+      message.textContent='Wi-Fi setup complete. OpenGarage is restarting. Join your home Wi-Fi, then open either address below.';
+      return;
+    }
+    message.textContent=await r.text();
+    if(r.status===409){
+      el('reconnect').hidden=true;el('ip_row').hidden=true;button.hidden=true;
+      await watchJoin();
+    }
+  }catch(e){message.textContent='Restart could not be confirmed. Join your home Wi-Fi and try either address below. If OpenGarage is still in setup, return here and try again.';}
+  button.textContent='Finish WiFi Setup';button.disabled=false;
+});
 function chooseNetwork(){
   const manual=!scanAvailable||el('networks').value==='manual';
   el('manual_network').hidden=!manual; el('ssid').disabled=!manual; el('ssid').required=manual;
@@ -67,7 +119,7 @@ async function refreshNetworks(){
   }catch(e){el('scan_status').textContent=e.message;el('networks').value='manual';}
   el('refresh').disabled=false;chooseNetwork();
 }
-async function post(path,body){return fetch(path,{method:'POST',headers:{'X-OG-CSRF':info.token},body:new URLSearchParams(body)});}
+async function post(path,body,signal){return fetch(path,{signal,method:'POST',headers:{'X-OG-CSRF':info.token},body:new URLSearchParams(body)});}
 (async()=>{try{
   const r=await fetch('/og/info',{cache:'no-store'});if(!r.ok)throw Error(await r.text());info=await r.json();
   if(typeof info.hostname==='string'&&/^[a-z0-9][a-z0-9-]{0,62}\.local$/i.test(info.hostname)){
@@ -76,13 +128,13 @@ async function post(path,body){return fetch(path,{method:'POST',headers:{'X-OG-C
   el('loading').hidden=true;form.hidden=false;el('setup_note').hidden=info.configured;el('paired').hidden=!info.configured;el('firmware_settings').hidden=!info.configured;
   el('dashboard_link').hidden=info.dashboard_available!==true;
   el('regen').hidden=!info.secplus2;
-  el('key').value=info.key;el('saved_id').textContent=info.client_id;el('save').textContent=info.configured?'Save Wi-Fi and restart':'Save and connect';
+  el('key').value=info.key;el('saved_id').textContent=info.client_id;el('save').textContent=info.dashboard_available?'Save Wi-Fi and restart':info.configured?'Connect':'Save and connect';
   // Initial setup is AP-only. Once configured, dashboard_available is false
   // precisely while the AP is active. Missing metadata defaults to manual.
   scanAvailable=info.configured===false||info.dashboard_available===false;
   el('network_picker').hidden=!scanAvailable;el('networks').disabled=!scanAvailable;el('networks').required=scanAvailable;
   el('refresh').hidden=!scanAvailable;el('scan_status').hidden=!scanAvailable;
-  if(scanAvailable)await refreshNetworks();else chooseNetwork();
+  if(scanAvailable){await refreshNetworks();await watchJoin(true);}else chooseNetwork();
 }catch(e){message.textContent=e.message;}})();
 el('networks').addEventListener('change',chooseNetwork);el('refresh').addEventListener('click',refreshNetworks);
 form.addEventListener('submit',async e=>{
@@ -93,16 +145,16 @@ form.addEventListener('submit',async e=>{
   try{
     const r=await post(info.configured?'/og/wifi':'/og/prepare',pendingBody);
     if(!r.ok){message.textContent=await r.text();el('save').disabled=false;return;}
-    if(info.configured){message.textContent=await r.text();showReconnect();return;}
+    if(info.configured){message.textContent=await r.text();if(r.status===202)await watchJoin();else showReconnect();return;}
     const credentials=await r.json();
     el('credentials').value='OpenGarage private device details\nDevice: '+location.host+'\nUsername: admin\nAdmin / OTA / recovery AP password: '+credentials.admin+'\nHA encryption key: '+credentials.key+'\nSecurity+ 2.0 client ID: '+credentials.client_id;
-    form.hidden=true;el('receipt').hidden=false;el('connect').disabled=false;el('save').disabled=false;
-  }catch(e){message.textContent=info.configured?'Connection changed. Check the device on your new Wi-Fi before retrying; saving and connection are not confirmed.':'Connection lost. Reload setup before trying again. No connection is started by the credential preview.';if(info.configured)showReconnect();el('save').disabled=false;}
+    form.hidden=true;el('receipt').hidden=false;el('connect').disabled=false;el('back').disabled=false;el('save').disabled=false;
+  }catch(e){if(info.configured&&scanAvailable){await watchJoin();return;}message.textContent=info.configured?'Connection changed. Check the device on your new Wi-Fi before retrying; saving and connection are not confirmed.':'Connection lost. Reload setup before trying again. No connection is started by the credential preview.';if(info.configured)showReconnect();el('save').disabled=false;}
 });
 el('connect').addEventListener('click',async()=>{
   el('connect').disabled=true;el('back').disabled=true;
-  try{const r=await post('/og/setup',pendingBody);message.textContent=await r.text();if(r.ok){showReconnect();el('receipt_note').textContent='Saved to the device. Keep these details private and rejoin your home Wi-Fi.';}else{el('connect').disabled=false;el('back').disabled=false;}}
-  catch(e){showReconnect();message.textContent='Connection changed. Rejoin your Wi-Fi and check the device. Keep these credentials; do not repeat initial setup blindly.';}
+  try{const r=await post('/og/setup',pendingBody);message.textContent=await r.text();if(r.ok){await watchJoin();}else{el('connect').disabled=false;el('back').disabled=false;}}
+  catch(e){await watchJoin();}
 });
 el('back').addEventListener('click',()=>{el('receipt').hidden=true;form.hidden=false;message.textContent='';});
 el('download').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([el('credentials').value+'\n'],{type:'text/plain'}));const a=document.createElement('a');a.href=url;const suffix=typeof info?.mac_suffix==='string'&&/^[a-f0-9]{4}$/i.test(info.mac_suffix)?'-'+info.mac_suffix.toLowerCase():'';a.download='opengarage-private-details'+suffix+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});

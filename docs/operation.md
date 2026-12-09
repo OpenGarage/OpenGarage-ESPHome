@@ -4,7 +4,7 @@
 
 For wiring and mounting, follow the stock OpenGarage User Manual's [Hardware Setup section](https://opengarage.github.io/OpenGarage-Firmware/1.2.4/manual/#hardware-setup). This guide covers the ESPHome controls and settings that replace the stock software setup and web interface.
 
-The firmware detects whether your OG is v2.0–v2.2 or v2.3+ by reading the state of `GPIO10`.
+The firmware detects whether your OG is v2.0–v2.2 or v2.3+.
 
 - **Legacy (v2.0–v2.2):** Supports only dry-contact control. Security+ settings, opener light, remote lock and obstruction entities are hidden.
 - **v2.3+:** Supports dry-contact and Security+ control. Under **Opener Protocol**, select **None** (dry contact), **Security+ 1.0**, or **Security+ 2.0** to match your garage door opener, then restart to apply. Light, remote lock and obstruction are unavailable in dry-contact mode.
@@ -25,12 +25,12 @@ If a Security+ 2.0 opener stops responding, OG retries status queries automatica
 
 - **Garage Door Open/Close** requests a direction using the reported door state. Requesting Open when already Open, or Close when already Closed, does nothing. Directional requests require a known Open/Closed state; Security+ 2.0 also permits either direction from a confirmed Stopped state. They are not accepted while state is Unknown or the door is moving. A **30-second cooldown** starts when a door command is sent and normally blocks further Open/Close requests.
 - **Request Door Toggle** behaves like an opener button and can be requested even when door state is unknown, subject to the other hardware, setup, transport and network guards. It bypasses the 30-second directional-command cooldown.
-- Door requests normally sound a five-second buzzer warning. A Toggle during fresh, confirmed Security+ Opening/Closing skips the warning. Dry-contact Toggle always warns. A warning already underway is not shortened when motion is subsequently detected.
+- Door requests normally sound a five-second buzzer warning. A Toggle during fresh, confirmed Security+ Opening/Closing skips the warning. A dry-contact Toggle from Home Assistant or the web page also warns. A physical tap on the dry-contact controller pulses the relay immediately. A warning already underway is not shortened when motion is subsequently detected.
 - **Cancel Pending Action** cancels before a command is dispatched. It cannot undo a sent command or stop door movement.
 
 Toggle may stop, reverse or start the door depending on the opener and its current state. It is **not a dedicated or emergency Stop**. There is no percentage-position control. Toggle and Security+ 2.0 Open/Close from confirmed Stopped bypass the cooldown; commands from Stopped still sound the warning. Pending actions and short repeat-command guards can still prevent another request.
 
-**The Onboard Button** triggers a Toggle and works without Wi-Fi during ordinary operation, subject to the same hardware and control-readiness checks. HA/web requests require OG's station Wi-Fi connection. Explicit recovery/update modes inhibit control. See [Button Gestures](recovery.md).
+**The Onboard Button** triggers a Toggle and works without Wi-Fi during ordinary operation, subject to the same hardware and control-readiness checks. HA/web requests require OG's station Wi-Fi connection. A physical relay tap also works during Wi-Fi setup. Firmware update mode disables controls. See [Button Gestures](recovery.md).
 
 ## Light, Lock and Obstruction
 
