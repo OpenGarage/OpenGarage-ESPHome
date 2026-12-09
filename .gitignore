@@ -1,7 +1,7 @@
 .venv/
 .local/
-.esphome/
-__pycache__/
+.esphome
+__pycache__
 build/
 devices/
 firmware/secrets.yaml
