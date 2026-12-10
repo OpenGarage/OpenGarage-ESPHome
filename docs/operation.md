@@ -55,7 +55,7 @@ Edits apply without recompilation or restart and are saved on OG. They are refus
 
 Firmware distances are in centimeters; HA may display converted units according to its configuration. Saved thresholds override YAML defaults. Verify/reapply calibration after firmware migrations: incompatible preference records can fall back to defaults rather than retain calibration.
 
-The prebuilt firmware samples every 500 ms. Its Consensus filter averages the closest five of the last seven samples when they agree within the configured margin. A new distance outside that margin must persist across six filtered readings before it changes distance-based door or vehicle state. This adds a few seconds to a real transition and helps prevent a brief false echo from reporting an open door. Security+ door state comes directly from the opener.
+The prebuilt firmware samples every 500 ms. Its Consensus filter averages the closest five of the last seven valid echoes when they agree within the configured margin. A new distance outside that margin must persist across six filtered readings before it changes distance-based door or vehicle state. This adds a few seconds to a real transition and helps prevent a brief false echo from reporting an open door. Security+ door state comes directly from the opener.
 
 After 10 seconds without a usable distance, **Distance** shows Unknown and **Distance Sensor Fault** turns on. Door and vehicle estimates can retain their last confirmed distance for up to 60 seconds from confirmation. A held reading cannot authorize a directional dry-contact command. If false transitions recur, capture **Distance**, **Door State** and **Distance Sensor Fault** around the event and note the door’s actual position.
 

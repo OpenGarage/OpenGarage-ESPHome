@@ -27,9 +27,8 @@ Features include door controls, distance-based vehicle sensing, editable distanc
 
 ## Alternative Firmware
 
-The [OpenGarage stock firmware](https://github.com/OpenGarage/OpenGarage-Firmware) supports standalone operation through its built-in web interface or the OpenGarage app.
-
-The [OpenGarage-HomeKit](https://github.com/OpenGarage/OpenGarage-HomeKit) firmware provides native support for Apple Home.
+- [OpenGarage stock firmware](https://github.com/OpenGarage/OpenGarage-Firmware) supports standalone operation through its built-in web interface or the OpenGarage app.
+- [OpenGarage HomeKit firmware](https://github.com/OpenGarage/OpenGarage-HomeKit) provides native support for Apple Home.
 
 ## Source and License
 

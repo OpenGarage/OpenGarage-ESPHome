@@ -12,7 +12,7 @@ Follow the stock OpenGarage User Manual's [Hardware Setup section](https://openg
 4. **IMPORTANT:** Click **Download private details** to save the admin password, HA encryption key and Security+ 2.0 client ID. Keep this file private. Then click **I've saved these — connect** to test the Wi-Fi connection. Stay on the setup network until the page shows the hostname and numeric IP address.
 5. Click **Finish WiFi Setup** to save and restart. Join your home Wi-Fi and open either displayed address. If name discovery fails, find the device in your router's client list or use the [Audible IP Report](recovery.md).
 
-**NOTE:** If the network details are wrong, the fallback AP normally returns after about 90 seconds. Once provisioned, it uses your generated admin password; the open initial AP is not the normal recovery network. During first-use setup and Wi-Fi recovery, a physical tap can test the dry-contact relay. Network door controls resume after setup.
+**NOTE:** If the connection test fails, the setup AP stays available and you can retry after about 45 seconds. A provisioned controller that cannot reconnect with its saved Wi-Fi settings starts a fallback AP after about 90 seconds. The fallback AP uses your generated admin password. During first-use setup and Wi-Fi recovery, a physical tap can test the dry-contact relay. Network door controls resume after setup.
 
 ## Home Assistant
 

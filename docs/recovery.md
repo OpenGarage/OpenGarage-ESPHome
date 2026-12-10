@@ -36,7 +36,7 @@ Hold the button until one beep (0.8–4.5 s), release, and count groups of notes
 
 ### Change Wi-Fi Settings
 
-While OG is connected, open `http://DEVICE-IP/og/setup` and use **Change WiFi Settings**. If OG can no longer connect to Wi-Fi, use the button's Wi-Fi reset gesture. Then join the recovery AP using your existing admin/recovery password. Open **http://192.168.4.1/** and log in as **admin** with the same password. Save new Wi-Fi details and restart. Admin password, HA key, client identity, protocol and thresholds are retained. Network door controls stay disabled until restart. A physical tap can still test the dry-contact relay.
+While OG is connected, open `http://DEVICE-IP/og/setup` and use **Change WiFi Settings**. If OG can no longer connect to Wi-Fi, use the button's Wi-Fi reset gesture. Then join the recovery AP using your existing admin/recovery password. Open **http://192.168.4.1/** and log in as **admin** with the same password. Enter the new Wi-Fi details and click **Connect** to test the connection. Once the setup page shows the IP address and hostname, click **Finish WiFi Setup** to save and restart. Admin password, HA key, client identity, protocol and thresholds are retained. Network door controls stay disabled until restart. A physical tap can still test the dry-contact relay.
 
 If you have lost the recovery password or want to clear the saved ESPHome settings, use factory reset.
 
